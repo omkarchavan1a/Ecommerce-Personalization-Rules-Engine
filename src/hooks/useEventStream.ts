@@ -3,45 +3,36 @@
  *
  * ## Architecture
  *
- * This hook connects to a WebSocket server (ws://localhost:3001) for
- * real-time event ingestion.  All events flow through the server:
+ * This hook connects to the backend REST API + WebSocket server for
+ * real-time event ingestion and classification.
  *
  *   Manual trigger / Preset play
  *          │
  *          ▼
- *   ┌──────────────┐    WebSocket     ┌──────────────┐
- *   │   Browser     │ ──────────────▶ │   Server     │
- *   │  (React App) │ ◀────────────── │  (ws://3001)  │
- *   └──────────────┘    broadcast     └──────────────┘
- *          │                                  │
- *          ▼                                  ▼
- *   ┌──────────────┐                  ┌──────────────┐
- *   │  Rules Engine│                  │  Preset      │
- *   │  (classify)  │                  │  Simulator   │
- *   └──────────────┘                  └──────────────┘
+ *   ┌──────────────┐    POST /api/events   ┌──────────────────┐
+ *   │   Browser     │ ────────────────────▶ │  Backend Server  │
+ *   │  (React App) │ ◀──────────────────── │  (Express + WS)  │
+ *   └──────────────┘    WebSocket broadcast └──────────────────┘
+ *          │                                      │
+ *          ▼                                      ▼
+ *   ┌──────────────┐                     ┌───────────────┐
+ *   │  Frontend UI │                     │  Rules Engine  │
+ *   │  (renders)   │                     │  (configurable)│
+ *   └──────────────┘                     └───────────────┘
  *
- *
- * ## Swapping to a production stream
- *
- * To replace the local WebSocket server with a real stream (Kafka,
- * Kinesis, AWS API Gateway WS, etc.):
- *
- *   1. Change the `WS_URL` constant to your production endpoint.
- *   2. Ensure the server speaks the same JSON protocol:
- *        Server → Client:  { type: "event", event: CustomerEvent }
- *        Client → Server:  { type: "manual_event", eventType: "...", ... }
- *   3. Update authentication/headers as needed.
- *
- * The rest of the UI reads from `sessionState` and is fully decoupled.
+ * The backend runs the rules engine and sends classification updates
+ * via WebSocket. The frontend also runs its own local rules engine
+ * for immediate feedback.
  */
 
 import { useState, useCallback, useRef, useEffect } from 'react';
-import type { CustomerEvent, EventType, SessionState, PresetJourney } from '../types';
+import type { CustomerEvent, EventType, SessionState, PresetJourney, Classification } from '../types';
 import { classifySession } from '../engine/rulesEngine';
 
 // ── Configuration ───────────────────────────────────────────────────────────
 
-/** WebSocket server URL — change this for production */
+/** Backend server URL */
+const API_BASE = 'http://localhost:3001';
 const WS_URL = 'ws://localhost:3001';
 
 /** Reconnect delay (ms) */
@@ -53,7 +44,7 @@ export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'er
 
 interface UseEventStreamReturn {
   sessionState: SessionState;
-  /** Send a manual event through the WebSocket stream */
+  /** Send a manual event through the REST API */
   addEvent: (type: EventType, payload?: Record<string, string>) => void;
   /** Play a preset journey (events are simulated server-side) */
   playPreset: (preset: PresetJourney) => void;
@@ -69,7 +60,13 @@ interface UseEventStreamReturn {
   clientId: string | null;
 }
 
-// ── IDs ─────────────────────────────────────────────────────────────────────
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+let eventCounter = 0;
+
+function generateLocalId(): string {
+  return `evt-local-${Date.now()}-${++eventCounter}`;
+}
 
 // ── Hook ────────────────────────────────────────────────────────────────────
 
@@ -91,7 +88,12 @@ export function useEventStream(): UseEventStreamReturn {
   const mountedRef = useRef(true);
   const classifyTimerRef = useRef<number | null>(null);
 
-  // ── Classification (debounced) ──────────────────────────────────────────
+  // Current session ID (generated once and reused)
+  const sessionIdRef = useRef<string>(
+    `session-${Math.random().toString(36).slice(2, 10)}`,
+  );
+
+  // ── Classification (debounced, local fallback) ──────────────────────────
 
   const classify = useCallback((events: CustomerEvent[]) => {
     // Debounce with a microtask to batch rapid event arrivals
@@ -101,7 +103,6 @@ export function useEventStream(): UseEventStreamReturn {
     classifyTimerRef.current = window.setTimeout(() => {
       const classification = classifySession(events);
       setSessionState((prev) => {
-        // Only update if events haven't changed since we queued this
         if (prev.events !== events) return prev;
         return { ...prev, classification };
       });
@@ -113,7 +114,6 @@ export function useEventStream(): UseEventStreamReturn {
   const handleIncomingEvent = useCallback(
     (event: CustomerEvent) => {
       setSessionState((prev) => {
-        // Guard against duplicates by checking IDs
         if (prev.events.some((e) => e.id === event.id)) return prev;
         const updated = [...prev.events, event];
         classify(updated);
@@ -121,13 +121,26 @@ export function useEventStream(): UseEventStreamReturn {
           ...prev,
           events: updated,
           isRunning: true,
-          elapsedTime: updated.length > 0
-            ? updated[updated.length - 1].timestamp - updated[0].timestamp
-            : 0,
+          elapsedTime:
+            updated.length > 0
+              ? updated[updated.length - 1].timestamp - updated[0].timestamp
+              : 0,
         };
       });
     },
     [classify],
+  );
+
+  // ── Handle incoming classification from the server ─────────────────────
+
+  const handleIncomingClassification = useCallback(
+    (classification: Classification) => {
+      setSessionState((prev) => ({
+        ...prev,
+        classification,
+      }));
+    },
+    [],
   );
 
   // ── WebSocket connection lifecycle ──────────────────────────────────────
@@ -147,6 +160,14 @@ export function useEventStream(): UseEventStreamReturn {
         return;
       }
       setConnectionStatus('connected');
+
+      // Subscribe to our session for classification updates
+      ws.send(
+        JSON.stringify({
+          type: 'subscribe',
+          session_id: sessionIdRef.current,
+        }),
+      );
     };
 
     ws.onmessage = (event) => {
@@ -168,8 +189,18 @@ export function useEventStream(): UseEventStreamReturn {
           handleIncomingEvent(msg.event);
           break;
 
+        case 'classification':
+        case 'classification_update':
+          handleIncomingClassification(msg.classification);
+          break;
+
         case 'preset_started':
-          setSessionState((prev) => ({ ...prev, events: [], classification: null, isRunning: true }));
+          setSessionState((prev) => ({
+            ...prev,
+            events: [],
+            classification: null,
+            isRunning: true,
+          }));
           setIsPlaying(true);
           break;
 
@@ -178,7 +209,12 @@ export function useEventStream(): UseEventStreamReturn {
           break;
 
         case 'session_cleared':
-          setSessionState({ events: [], classification: null, isRunning: false, elapsedTime: 0 });
+          setSessionState({
+            events: [],
+            classification: null,
+            isRunning: false,
+            elapsedTime: 0,
+          });
           setIsPlaying(false);
           break;
 
@@ -198,12 +234,11 @@ export function useEventStream(): UseEventStreamReturn {
       setConnectionStatus('disconnected');
       wsRef.current = null;
 
-      // Auto-reconnect
       if (mountedRef.current) {
         reconnectTimerRef.current = window.setTimeout(connect, RECONNECT_DELAY);
       }
     };
-  }, [handleIncomingEvent]);
+  }, [handleIncomingEvent, handleIncomingClassification]);
 
   // ── Send a message to the server ────────────────────────────────────────
 
@@ -216,7 +251,75 @@ export function useEventStream(): UseEventStreamReturn {
     }
   }, []);
 
-  // ─── Connect on mount, disconnect on unmount ────────────────────────────
+  // ── Post event via REST API (and also via WebSocket for legacy support) ─
+
+  const addEvent = useCallback(
+    async (type: EventType, payload?: Record<string, string>) => {
+      // First send via WebSocket for immediate broadcast (legacy)
+      send({ type: 'manual_event', eventType: type, payload: payload ?? {} });
+
+      // Also post to the REST API for persistence and server-side classification
+      try {
+        const response = await fetch(`${API_BASE}/api/events`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: sessionIdRef.current,
+            event_type: type,
+            timestamp: new Date().toISOString(),
+            metadata: payload ?? {},
+          }),
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data.classification) {
+            handleIncomingClassification(data.classification);
+          }
+        }
+      } catch (err) {
+        console.warn('[REST API] Failed to post event:', err);
+      }
+    },
+    [send, handleIncomingClassification],
+  );
+
+  // ── Play preset (requests server-side playback) ─────────────────────────
+
+  const playPreset = useCallback(
+    (preset: PresetJourney) => {
+      send({ type: 'play_preset', presetId: preset.id });
+    },
+    [send],
+  );
+
+  // ── Clear session ──────────────────────────────────────────────────────
+
+  const clearSession = useCallback(() => {
+    send({ type: 'clear_session' });
+    setSessionState({
+      events: [],
+      classification: null,
+      isRunning: false,
+      elapsedTime: 0,
+    });
+    setIsPlaying(false);
+  }, [send]);
+
+  // ── Pause playback ─────────────────────────────────────────────────────
+
+  const pausePlayback = useCallback(() => {
+    send({ type: 'clear_session' });
+    setSessionState({
+      events: [],
+      classification: null,
+      isRunning: false,
+      elapsedTime: 0,
+    });
+    setIsPlaying(false);
+  }, [send]);
+
+  // ── Connect on mount, disconnect on unmount ────────────────────────────
 
   useEffect(() => {
     mountedRef.current = true;
@@ -234,42 +337,6 @@ export function useEventStream(): UseEventStreamReturn {
       wsRef.current = null;
     };
   }, [connect]);
-
-  // ── Manual event (sends through WebSocket) ──────────────────────────────
-
-  const addEvent = useCallback(
-    (type: EventType, payload?: Record<string, string>) => {
-      send({ type: 'manual_event', eventType: type, payload: payload ?? {} });
-    },
-    [send],
-  );
-
-  // ── Play preset (requests server-side playback) ─────────────────────────
-
-  const playPreset = useCallback(
-    (preset: PresetJourney) => {
-      send({ type: 'play_preset', presetId: preset.id });
-    },
-    [send],
-  );
-
-  // ── Clear session ──────────────────────────────────────────────────────
-
-  const clearSession = useCallback(() => {
-    send({ type: 'clear_session' });
-    // Also reset locally immediately for responsiveness
-    setSessionState({ events: [], classification: null, isRunning: false, elapsedTime: 0 });
-    setIsPlaying(false);
-  }, [send]);
-
-  // ── Pause playback ─────────────────────────────────────────────────────
-
-  const pausePlayback = useCallback(() => {
-    // Tell server to stop playback by clearing the session
-    send({ type: 'clear_session' });
-    setSessionState({ events: [], classification: null, isRunning: false, elapsedTime: 0 });
-    setIsPlaying(false);
-  }, [send]);
 
   return {
     sessionState,

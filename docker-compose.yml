@@ -1,0 +1,27 @@
+# Ecommerce Personalization Backend — Integration Test Infrastructure
+#
+# Start Redis for integration tests:
+#   docker compose up -d
+#
+# Run integration tests:
+#   npm run test:integration
+#
+# Stop Redis:
+#   docker compose down
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: ecommerce-personalization-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 5
+    volumes:
+      - redis-data:/data
+
+volumes:
+  redis-data:

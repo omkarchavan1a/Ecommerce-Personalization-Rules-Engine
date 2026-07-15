@@ -1,0 +1,129 @@
+{
+  "rules": [
+    {
+      "state": "Browser",
+      "description": "High page_view count (5+) across multiple sessions or categories with low cart activity",
+      "conditions": [
+        { "type": "count", "eventType": "page_view", "operator": ">=", "value": 5 },
+        { "type": "count", "eventType": "add_to_cart", "operator": "==", "value": 0 }
+      ],
+      "strength": 3,
+      "actionNudge": {
+        "headline": "Spark interest with a curated recommendation",
+        "description": "Show a \"You might also like\" carousel or a trending-products widget to help them find a reason to buy.",
+        "cta": "Show personalised recommendations"
+      }
+    },
+    {
+      "state": "Browser",
+      "description": "Browsing multiple categories without adding anything to cart",
+      "conditions": [
+        { "type": "count", "eventType": "page_view", "operator": ">=", "value": 3 },
+        { "type": "count", "eventType": "page_view", "operator": "<=", "value": 4 },
+        { "type": "count", "eventType": "add_to_cart", "operator": "==", "value": 0 }
+      ],
+      "strength": 2,
+      "actionNudge": {
+        "headline": "Spark interest with a curated recommendation",
+        "description": "Show a \"You might also like\" carousel or a trending-products widget to help them find a reason to buy.",
+        "cta": "Show personalised recommendations"
+      }
+    },
+    {
+      "state": "Comparer",
+      "description": "Triggered because user clicked \"Compare\" 3 or more times",
+      "conditions": [
+        { "type": "count", "eventType": "compare_spec", "operator": ">=", "value": 3 }
+      ],
+      "strength": 5,
+      "actionNudge": {
+        "headline": "Help them decide with a side-by-side comparison",
+        "description": "They have compared several items. Offer a live chat prompt or a \"Why choose X\" summary.",
+        "cta": "Enable live chat prompt"
+      }
+    },
+    {
+      "state": "Comparer",
+      "description": "User is switching back and forth between product comparisons",
+      "conditions": [
+        { "type": "count", "eventType": "compare_spec", "operator": ">=", "value": 1 },
+        { "type": "count", "eventType": "compare_spec", "operator": "<=", "value": 2 }
+      ],
+      "strength": 3,
+      "actionNudge": {
+        "headline": "Help them decide with a side-by-side comparison",
+        "description": "They are comparing options. Highlight key differentiators and social proof.",
+        "cta": "Enable live chat prompt"
+      }
+    },
+    {
+      "state": "Discount Seeker",
+      "description": "Applied a coupon code 2 or more times (promo-seeking behaviour)",
+      "conditions": [
+        { "type": "count", "eventType": "apply_coupon", "operator": ">=", "value": 2 }
+      ],
+      "strength": 5,
+      "actionNudge": {
+        "headline": "Offer a time-limited discount to close the sale",
+        "description": "Display a targeted coupon popup or a \"Spend X more for free shipping\" countdown.",
+        "cta": "Show exit-intent coupon"
+      }
+    },
+    {
+      "state": "Discount Seeker",
+      "description": "Visited a promo/discount page and attempted at least one coupon",
+      "conditions": [
+        { "type": "count", "eventType": "apply_coupon", "operator": ">=", "value": 1 },
+        { "type": "count", "eventType": "apply_coupon", "operator": "<=", "value": 1 }
+      ],
+      "strength": 3,
+      "actionNudge": {
+        "headline": "Offer a time-limited discount to close the sale",
+        "description": "Display a targeted coupon popup or a \"Spend X more for free shipping\" countdown.",
+        "cta": "Show exit-intent coupon"
+      }
+    },
+    {
+      "state": "Cart Abandoner",
+      "description": "Added items to cart but then went idle — possible abandonment",
+      "conditions": [
+        { "type": "count", "eventType": "add_to_cart", "operator": ">=", "value": 1 },
+        { "type": "count", "eventType": "checkout_success", "operator": "==", "value": 0 },
+        { "type": "count", "eventType": "idle_timeout", "operator": ">=", "value": 1 }
+      ],
+      "strength": 5,
+      "actionNudge": {
+        "headline": "Reduce friction and re-engage",
+        "description": "Show a reminder notification, offer free shipping, or provide a one-click checkout option.",
+        "cta": "Display abandoned-cart reminder"
+      }
+    },
+    {
+      "state": "Cart Abandoner",
+      "description": "Added to cart but no checkout within the session window",
+      "conditions": [
+        { "type": "count", "eventType": "add_to_cart", "operator": ">=", "value": 1 },
+        { "type": "count", "eventType": "checkout_success", "operator": "==", "value": 0 }
+      ],
+      "strength": 4,
+      "actionNudge": {
+        "headline": "Reduce friction and re-engage",
+        "description": "Show a reminder notification, offer free shipping, or provide a one-click checkout option.",
+        "cta": "Display abandoned-cart reminder"
+      }
+    },
+    {
+      "state": "Loyal Customer",
+      "description": "Completed checkout successfully — strong purchase signal",
+      "conditions": [
+        { "type": "count", "eventType": "checkout_success", "operator": ">=", "value": 1 }
+      ],
+      "strength": 5,
+      "actionNudge": {
+        "headline": "Reward loyalty and cross-sell",
+        "description": "Offer a VIP discount, early access to new arrivals, or a personalised \"frequently bought together\" suggestion.",
+        "cta": "Show VIP loyalty offer"
+      }
+    }
+  ]
+}
