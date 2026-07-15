@@ -12,7 +12,7 @@
  * Use `reloadConfig()` to force an immediate reload.
  */
 
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import type {
@@ -86,84 +86,9 @@ export function reloadConfig(): RulesConfig {
 
 /** Evaluate a single condition against the session events */
 function evaluateCondition(condition: RuleCondition, events: InternalEvent[]): boolean {
-  switch (condition.type) {
-    case 'count':
-      return evaluateCount(condition, events);
-    case 'sequence':
-      return evaluateSequence(condition, events);
-    case 'timeDelta':
-      return evaluateTimeDelta(condition, events);
-    default:
-      return false;
-  }
-}
-
-/** Count condition: check event occurrence threshold */
-function evaluateCount(
-  condition: Extract<RuleCondition, { type: 'count' }>,
-  events: InternalEvent[],
-): boolean {
+  if (condition.type !== 'count') return false;
   const count = events.filter((e) => e.event_type === condition.eventType).length;
   return compare(count, condition.operator, condition.value);
-}
-
-/** Sequence condition: check if event A occurs before/after event B */
-function evaluateSequence(
-  condition: Extract<RuleCondition, { type: 'sequence' }>,
-  events: InternalEvent[],
-): boolean {
-  const { eventTypeA, eventTypeB, negation = false, windowMs } = condition;
-
-  const indicesA = events
-    .map((e, i) => (e.event_type === eventTypeA ? i : -1))
-    .filter((i) => i !== -1);
-  const indicesB = events
-    .map((e, i) => (e.event_type === eventTypeB ? i : -1))
-    .filter((i) => i !== -1);
-
-  if (indicesA.length === 0) return negation;
-  if (indicesB.length === 0) return !negation;
-
-  const firstA = indicesA[0];
-  const firstB = indicesB[0];
-
-  if (negation) {
-    return !(firstA < firstB);
-  }
-
-  if (!(firstA < firstB)) return false;
-
-  if (windowMs !== undefined) {
-    const eventA = events[firstA];
-    const eventB = events[firstB];
-    const timeDiff = eventB.timestamp - eventA.timestamp;
-    if (timeDiff > windowMs) return false;
-  }
-
-  return true;
-}
-
-/** Time delta condition: check time difference between two event types */
-function evaluateTimeDelta(
-  condition: Extract<RuleCondition, { type: 'timeDelta' }>,
-  events: InternalEvent[],
-): boolean {
-  const { eventTypeA, eventTypeB, operator, value } = condition;
-
-  const eventsA = events.filter((e) => e.event_type === eventTypeA);
-  const eventsB = events.filter((e) => e.event_type === eventTypeB);
-
-  if (eventsA.length === 0 || eventsB.length === 0) return false;
-
-  const lastA = eventsA[eventsA.length - 1];
-  const afterA = eventsB.filter((e) => e.timestamp >= lastA.timestamp);
-
-  if (afterA.length === 0) return false;
-
-  const firstB = afterA[0];
-  const delta = firstB.timestamp - lastA.timestamp;
-
-  return compare(delta, operator, value);
 }
 
 /** Numeric comparison helper */
@@ -275,12 +200,6 @@ function getSourceEvents(rule: RuleConfig): EventType[] {
   for (const cond of rule.conditions) {
     if (cond.type === 'count' && cond.eventType) {
       types.add(cond.eventType as EventType);
-    } else if (cond.type === 'sequence') {
-      types.add(cond.eventTypeA as EventType);
-      types.add(cond.eventTypeB as EventType);
-    } else if (cond.type === 'timeDelta') {
-      types.add(cond.eventTypeA as EventType);
-      types.add(cond.eventTypeB as EventType);
     }
   }
   return Array.from(types);

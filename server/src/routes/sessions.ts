@@ -14,7 +14,7 @@ import {
   getSession,
   getOrCreateSession,
   deleteSession,
-  batchAppendEvents,
+  appendEvent,
 } from '../services/sessionStore.js';
 import { classifySession } from '../services/rulesEngine.js';
 import { broadcastSessionUpdate, broadcastSessionCleared } from '../services/websocketManager.js';
@@ -163,8 +163,11 @@ router.put('/:session_id/events', async (req, res) => {
   const allEvents = [...session.events, ...internalEvents];
   const classification = classifySession(allEvents);
 
-  // 6. Batch-append all events with the single classification result
-  const updatedSession = await batchAppendEvents(session_id, internalEvents, classification);
+  // 6. Append all events with the single classification result
+  for (const evt of internalEvents) {
+    await appendEvent(session_id, evt, classification);
+  }
+  const updatedSession = await getSession(session_id);
 
   if (!updatedSession) {
     res.status(500).json({ error: 'Failed to update session' });

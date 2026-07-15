@@ -96,7 +96,7 @@ runIfRedis('Redis Session Store Integration', () => {
 
   // ── Event Operations ────────────────────────────────────────────────────
 
-  it('batch-appends multiple events with a single classification', async () => {
+  it('appends multiple events via loop (replaces batch)', async () => {
     const events = [
       makeEvent('page_view', 0),
       makeEvent('page_view', 1000),
@@ -110,11 +110,14 @@ runIfRedis('Redis Session Store Integration', () => {
     };
 
     await store.getOrCreateSession('redis-test-batch');
-    const updated = await store.batchAppendEvents('redis-test-batch', events, classification);
+    for (const evt of events) {
+      await store.appendEvent('redis-test-batch', evt, classification);
+    }
+    const fetched = await store.getSession('redis-test-batch');
 
-    expect(updated).not.toBeNull();
-    expect(updated!.events).toHaveLength(3);
-    expect(updated!.classification?.state).toBe('Cart Abandoner');
+    expect(fetched).not.toBeNull();
+    expect(fetched!.events).toHaveLength(3);
+    expect(fetched!.classification?.state).toBe('Cart Abandoner');
   });
 
   it('clears a session and resets classification', async () => {

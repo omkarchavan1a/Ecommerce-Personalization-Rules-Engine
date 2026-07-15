@@ -126,19 +126,4 @@ export function createRateLimiter(overrides?: Partial<RateLimiterConfig>) {
   };
 }
 
-/**
- * Reset all rate limiter buckets (for testing).
- */
-export function resetRateLimiter(): void {
-  buckets.clear();
-}
 
-/**
- * Stop the cleanup timer (for testing).
- */
-export function stopRateLimiterCleanup(): void {
-  if (cleanupTimer) {
-    clearInterval(cleanupTimer);
-    cleanupTimer = null;
-  }
-}

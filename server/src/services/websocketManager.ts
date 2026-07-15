@@ -60,29 +60,17 @@ export function broadcastSessionUpdate(
     classification,
   });
 
-  let sent = 0;
   for (const [, client] of clients) {
     if (client.ws.readyState !== WebSocket.OPEN) continue;
-    
-    // Send typed update to subscribed clients
     if (client.sessions.has(session_id)) {
       client.ws.send(message);
-      sent++;
     }
   }
   
-  // Legacy: broadcast a generic 'classification' event to all clients
-  // (for backward compatibility with the frontend simulator)
-  const legacyMessage = JSON.stringify({
-    type: 'classification',
-    session_id,
-    classification,
-  });
-
+  // Legacy: also broadcast 'classification' to all clients for the frontend
+  const legacy = JSON.stringify({ type: 'classification', session_id, classification });
   for (const [, client] of clients) {
-    if (client.ws.readyState === WebSocket.OPEN) {
-      client.ws.send(legacyMessage);
-    }
+    if (client.ws.readyState === WebSocket.OPEN) client.ws.send(legacy);
   }
 }
 
@@ -225,13 +213,6 @@ export function setupWebSocketServer(httpServer: Server): WebSocketServer {
     });
   });
 
-  return wss;
-}
-
-/**
- * Get the WebSocket server instance (for closing, etc.).
- */
-export function getWss(): WebSocketServer | null {
   return wss;
 }
 
